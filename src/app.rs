@@ -1226,7 +1226,7 @@ impl App {
                 return true;
             }
             Some(Command::Paste) => {
-                if let Some(text) = aurea::clipboard::clipboard_text() {
+                if let Ok(Some(text)) = aurea::clipboard::clipboard_text() {
                     self.shells.current().paste(&text);
                 }
                 return true;
@@ -2184,7 +2184,7 @@ impl App {
             }
             Command::Paste => {
                 if let Some(view) = focus
-                    && let Some(text) = aurea::clipboard::clipboard_text()
+                    && let Ok(Some(text)) = aurea::clipboard::clipboard_text()
                 {
                     let empty = self.docs.view(view).is_some_and(|v| v.sel.is_empty());
                     if empty && self.line_clip.as_deref() == Some(text.as_str()) {

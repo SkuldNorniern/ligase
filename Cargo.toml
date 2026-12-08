@@ -7,7 +7,7 @@ description = "native, modular development environment"
 repository = "https://github.com/SkuldNorniern/ligase"
 
 [dependencies]
-aurea = { git = "https://github.com/SkuldNorniern/aurea", rev = "988e3de4f59c29f9b67477a1a416281fbe6c771e" }
+aurea = { git = "https://github.com/SkuldNorniern/aurea", rev = "2774261b6f72e4828ce532e404b5005f297a78e0" }
 resolvase = { git = "https://github.com/SkuldNorniern/resolvase", rev = "a70c4e9d5cfb45770ad4c5d16f9ed7bf021bb49a" }
 vanta = { git = "https://github.com/SkuldNorniern/vanta", rev = "4d5682ac840f71ab3d1349e0ce52f53fc2e06c0a" }
 toml = "1"
