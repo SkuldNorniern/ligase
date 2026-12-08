@@ -1574,7 +1574,7 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 [[package]]
 name = "vanta"
 version = "0.1.0"
-source = "git+https://github.com/SkuldNorniern/vanta?rev=40fe8683dab31a70327ac73b2b53a166a841877f#40fe8683dab31a70327ac73b2b53a166a841877f"
+source = "git+https://github.com/SkuldNorniern/vanta?rev=7ba4906f507f683109db2b8658b6a4bbf0fea013#7ba4906f507f683109db2b8658b6a4bbf0fea013"
 
 [[package]]
 name = "vcpkg"
