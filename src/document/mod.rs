@@ -16,6 +16,11 @@ use crate::syntax::{self, Parsed, Spans};
 
 /// files bigger than this are refused for now.
 pub const MAX_FILE: u64 = 64 * 1024 * 1024;
+/// biggest file opened in the editor. it is read in chunks straight into
+/// the buffer, so memory stays about the file's size.
+pub const MAX_OPEN: u64 = 1024 * 1024 * 1024;
+/// bytes read per chunk when opening.
+const CHUNK: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DocumentId(u32);
@@ -918,9 +923,71 @@ impl From<String> for Loaded {
     }
 }
 
-/// reads `path` and builds its buffer. runs on the worker.
+/// reads `path` and builds its buffer, a chunk at a time, so the text is
+/// never held twice. runs on the worker. refuses files past [`MAX_OPEN`]
+/// and non UTF-8 ones, like [`read_text`].
 pub fn read_loaded(path: &Path) -> Result<Loaded, String> {
-    read_text(path).map(Loaded::from)
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    if !file.metadata().map_err(|e| e.to_string())?.is_file() {
+        return Err("not a regular file".to_owned());
+    }
+    read_chunks(file, CHUNK, MAX_OPEN)
+}
+
+/// the buffer from `source`, `chunk` bytes at a time, at most `cap` bytes.
+/// a char split between two reads waits for the rest.
+fn read_chunks(source: impl std::io::Read, chunk: usize, cap: u64) -> Result<Loaded, String> {
+    use std::io::Read;
+
+    // read through the cap: the size can change after a check, and some
+    // special files report none
+    let mut source = source.take(cap + 1);
+    let mut builder = resolvase::TextBuilder::new();
+    let mut carry: Vec<u8> = Vec::new();
+    let mut total: u64 = 0;
+    let mut crlf = false;
+    let mut last_cr = false;
+    loop {
+        let mut buf = std::mem::take(&mut carry);
+        let start = buf.len();
+        buf.resize(start + chunk, 0);
+        let mut filled = start;
+        while filled < buf.len() {
+            match source.read(&mut buf[filled..]) {
+                Ok(0) => break,
+                Ok(n) => filled += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        let read = filled - start;
+        total += read as u64;
+        if total > cap {
+            return Err(format!("file is over {} MiB", cap / 1024 / 1024));
+        }
+        buf.truncate(filled);
+        let at_end = read == 0;
+        let valid = match std::str::from_utf8(&buf) {
+            Ok(_) => buf.len(),
+            // a char cut by the read: keep its start for the next one
+            Err(e) if e.error_len().is_none() && !at_end => e.valid_up_to(),
+            Err(_) => return Err("not UTF-8 text".to_owned()),
+        };
+        carry = buf.split_off(valid);
+        if !buf.is_empty() {
+            crlf |= (last_cr && buf[0] == b'\n') || buf.windows(2).any(|w| w == b"\r\n");
+            last_cr = buf.last() == Some(&b'\r');
+            let text = String::from_utf8(buf).map_err(|_| "not UTF-8 text".to_owned())?;
+            builder.push(text);
+        }
+        if at_end {
+            break;
+        }
+    }
+    Ok(Loaded {
+        crlf,
+        buffer: builder.finish(),
+    })
 }
 
 /// reads a text file. runs on the worker. refuses big and non UTF-8 files
@@ -1144,6 +1211,41 @@ mod tests {
         assert_eq!(docs.view(v1).unwrap().sel, Selection::caret(7));
         assert!(docs.undo(v1));
         assert_eq!(docs.doc(a).unwrap().buffer.text().to_string(), "hello!");
+    }
+
+    #[test]
+    fn chunked_reads_give_the_same_text_wherever_chars_split() {
+        let text = "가나다 e\u{301} 😀\r\nline two\nend";
+        for chunk in 1..=7 {
+            let loaded = read_chunks(text.as_bytes(), chunk, MAX_OPEN).expect("reads");
+            assert_eq!(loaded.buffer.text().to_string(), text, "chunk {chunk}");
+            assert!(loaded.crlf, "chunk {chunk}");
+        }
+    }
+
+    #[test]
+    fn crlf_split_between_two_reads_is_seen() {
+        let loaded = read_chunks(&b"ab\r\ncd"[..], 3, MAX_OPEN).expect("reads");
+        assert!(loaded.crlf);
+        let loaded = read_chunks(&b"ab\rcd\n"[..], 3, MAX_OPEN).expect("reads");
+        assert!(!loaded.crlf, "a lone cr and a lone lf are not crlf");
+    }
+
+    #[test]
+    fn bad_or_cut_utf8_and_files_past_the_cap_are_refused() {
+        assert!(read_chunks(&b"ok\xffno"[..], 4, MAX_OPEN).is_err());
+        // a char cut by the end of the file, not by a read
+        assert!(read_chunks(&"가".as_bytes()[..2], 1, MAX_OPEN).is_err());
+        let err = read_chunks(&[b'x'; 100][..], 16, 64)
+            .err()
+            .expect("refused");
+        assert!(err.starts_with("file is over"), "{err}");
+        assert!(
+            read_chunks(&[b'x'; 64][..], 16, 64).is_ok(),
+            "exactly the cap"
+        );
+        let empty = read_chunks(&b""[..], 16, 64).expect("reads");
+        assert!(empty.buffer.text().is_empty() && !empty.crlf);
     }
 
     #[test]
