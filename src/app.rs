@@ -1233,17 +1233,35 @@ impl App {
             }
             _ => {}
         }
-        let Some(bytes) = self.shells.current().bytes(event) else {
-            return self.ui.handle(event);
-        };
-        if self.shells.current().state == terminal::State::Ended {
-            if bytes == "\r" {
-                self.start_shell();
+        match event {
+            WindowEvent::TextInput { text } => {
+                if self.shells.current_mut().type_text(text) {
+                    return true;
+                }
             }
-        } else {
-            self.shells.current_mut().write(&bytes);
+            WindowEvent::KeyInput {
+                key,
+                modifiers,
+                pressed,
+            } => {
+                // a plain enter starts a new shell once the last one ended
+                let plain =
+                    !modifiers.shift && !modifiers.ctrl && !modifiers.alt && !modifiers.meta;
+                if *pressed
+                    && *key == KeyCode::Enter
+                    && plain
+                    && self.shells.current().state == terminal::State::Ended
+                {
+                    self.start_shell();
+                    return true;
+                }
+                if self.shells.current_mut().key(*key, *modifiers, *pressed) {
+                    return true;
+                }
+            }
+            _ => {}
         }
-        true
+        self.ui.handle(event)
     }
 
     /// starts a language server on the worker, in the project folder of

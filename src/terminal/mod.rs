@@ -5,7 +5,8 @@ use std::path::Path;
 
 use aurea::render::{Color, Font, Rect};
 use aurea::ui::{Align, ScrollArea, ScrollStyle, Sense, Ui};
-use aurea::{AureaResult, CursorIcon, KeyCode, Modifiers, WindowEvent};
+use aurea::{AureaResult, CursorIcon, KeyCode, Modifiers};
+use vanta::keys::{Action, Key, KeyEvent, KeyModes, ModifierKey, Mods, encode};
 use vanta::vt::Attrs;
 use vanta::{Cell, CellKind, Color as TermColor, SpawnConfig, Terminal};
 
@@ -44,7 +45,6 @@ const ANSI: [Color; 16] = [
 ];
 
 /// escape, the start of every key sequence below.
-const ESC: &str = "\x1b";
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub enum State {
@@ -64,8 +64,6 @@ pub struct Shell {
     scroll: f32,
     /// stay at the bottom as output comes in, until the user scrolls up.
     follow: bool,
-    /// the shell asked for `ESC O` arrows (DECCKM), seen last frame.
-    app_keys: bool,
     /// lines dropped off the top of scrollback, as of last frame.
     dropped: u64,
     /// typed while the shell was starting; sent once it runs.
@@ -349,151 +347,152 @@ impl Shell {
         }
     }
 
-    /// bytes for a window event, in the key mode the shell asked for.
-    pub fn bytes(&self, event: &WindowEvent) -> Option<String> {
-        bytes(event, self.app_keys)
-    }
-}
-
-/// bytes a key or typed text sends to the shell, the way xterm sends them.
-/// `app_keys` is DECCKM: plain arrows as `ESC O A` instead of `ESC [ A`.
-pub fn bytes(event: &WindowEvent, app_keys: bool) -> Option<String> {
-    match event {
-        WindowEvent::TextInput { text } => {
-            // control chars come through key events instead
-            let typed: String = text.chars().filter(|c| !c.is_control()).collect();
-            (!typed.is_empty()).then_some(typed)
+    /// a key press or release for the shell. true when vanta gave the key
+    /// bytes, so the ui does not see it. meta keys stay with the app, as in
+    /// glacia.
+    pub fn key(&mut self, key: KeyCode, mods: Modifiers, pressed: bool) -> bool {
+        if mods.meta {
+            return false;
         }
-        WindowEvent::KeyInput {
-            key,
-            pressed: true,
-            modifiers,
-        } => key_bytes(*key, *modifiers, app_keys),
-        _ => None,
-    }
-}
-
-const LETTERS: [KeyCode; 26] = [
-    KeyCode::A,
-    KeyCode::B,
-    KeyCode::C,
-    KeyCode::D,
-    KeyCode::E,
-    KeyCode::F,
-    KeyCode::G,
-    KeyCode::H,
-    KeyCode::I,
-    KeyCode::J,
-    KeyCode::K,
-    KeyCode::L,
-    KeyCode::M,
-    KeyCode::N,
-    KeyCode::O,
-    KeyCode::P,
-    KeyCode::Q,
-    KeyCode::R,
-    KeyCode::S,
-    KeyCode::T,
-    KeyCode::U,
-    KeyCode::V,
-    KeyCode::W,
-    KeyCode::X,
-    KeyCode::Y,
-    KeyCode::Z,
-];
-
-/// a key as xterm sends it, the same rules as glacia. modified keys carry
-/// `1 + shift + 2 alt + 4 ctrl`; alt alone puts ESC in front; ctrl+letter
-/// is its control byte. plain arrows, home and end go as `ESC O x` while
-/// the app asked for its own cursor keys.
-fn key_bytes(key: KeyCode, m: Modifiers, app_keys: bool) -> Option<String> {
-    if m.meta {
-        return None;
-    }
-    let code = 1 + u8::from(m.shift) + 2 * u8::from(m.alt) + 4 * u8::from(m.ctrl);
-    let cursor = match key {
-        KeyCode::Up => Some('A'),
-        KeyCode::Down => Some('B'),
-        KeyCode::Right => Some('C'),
-        KeyCode::Left => Some('D'),
-        KeyCode::Home => Some('H'),
-        KeyCode::End => Some('F'),
-        _ => None,
-    };
-    if let Some(end) = cursor {
-        return Some(match (code, app_keys) {
-            (1, true) => format!("{ESC}O{end}"),
-            (1, false) => format!("{ESC}[{end}"),
-            _ => format!("{ESC}[1;{code}{end}"),
-        });
-    }
-    let tilde = match key {
-        KeyCode::Insert => Some(2),
-        KeyCode::Delete => Some(3),
-        KeyCode::PageUp => Some(5),
-        KeyCode::PageDown => Some(6),
-        KeyCode::F5 => Some(15),
-        KeyCode::F6 => Some(17),
-        KeyCode::F7 => Some(18),
-        KeyCode::F8 => Some(19),
-        KeyCode::F9 => Some(20),
-        KeyCode::F10 => Some(21),
-        KeyCode::F11 => Some(23),
-        KeyCode::F12 => Some(24),
-        _ => None,
-    };
-    if let Some(n) = tilde {
-        return Some(if code > 1 {
-            format!("{ESC}[{n};{code}~")
-        } else {
-            format!("{ESC}[{n}~")
-        });
-    }
-    let f1_to_f4 = match key {
-        KeyCode::F1 => Some('P'),
-        KeyCode::F2 => Some('Q'),
-        KeyCode::F3 => Some('R'),
-        KeyCode::F4 => Some('S'),
-        _ => None,
-    };
-    if let Some(end) = f1_to_f4 {
-        return Some(if code > 1 {
-            format!("{ESC}[1;{code}{end}")
-        } else {
-            format!("{ESC}O{end}")
-        });
-    }
-    let base = match key {
-        KeyCode::Enter => "\r".to_owned(),
-        // ctrl+backspace is ^H, the word rub-out powershell and others use
-        KeyCode::Backspace if m.ctrl => "\x08".to_owned(),
-        KeyCode::Backspace => "\x7f".to_owned(),
-        KeyCode::Tab if m.shift && m.ctrl => return Some(format!("{ESC}[1;{code}Z")),
-        KeyCode::Tab if m.shift => format!("{ESC}[Z"),
-        KeyCode::Tab => "\t".to_owned(),
-        KeyCode::Escape => ESC.to_owned(),
-        KeyCode::Space if m.ctrl => "\0".to_owned(),
-        // ctrl with punctuation, as xterm sends it on a us layout
-        KeyCode::LeftBracket if m.ctrl => ESC.to_owned(),
-        KeyCode::Backslash if m.ctrl => "\x1c".to_owned(),
-        KeyCode::RightBracket if m.ctrl => "\x1d".to_owned(),
-        KeyCode::Key6 if m.ctrl => "\x1e".to_owned(),
-        KeyCode::Slash if m.ctrl => "\x1f".to_owned(),
-        KeyCode::Minus if m.ctrl && m.shift => "\x1f".to_owned(),
-        KeyCode::Key2 if m.ctrl => "\0".to_owned(),
-        _ => {
-            let letter = u8::try_from(LETTERS.iter().position(|k| *k == key)?).ok()?;
-            if m.ctrl {
-                char::from(letter + 1).to_string()
-            } else if m.alt {
-                char::from(if m.shift { b'A' } else { b'a' } + letter).to_string()
-            } else {
-                // typed text comes as text input
-                return None;
+        let Some(event) = key_event(key, mods, pressed) else {
+            return false;
+        };
+        match (&self.term, &self.state) {
+            (Some(term), State::Running) => matches!(term.send_key(&event), Ok(true)),
+            // not running: the bytes as a plain shell takes them, the way
+            // `write` queues them
+            _ => {
+                let bytes = encode(&event, KeyModes::default());
+                let sent = !bytes.is_empty();
+                self.write(&String::from_utf8_lossy(&bytes));
+                sent
             }
         }
+    }
+
+    /// typed text for the shell. control characters are left out: those
+    /// come as keys. true when some text was typed.
+    pub fn type_text(&mut self, text: &str) -> bool {
+        let typed: String = text.chars().filter(|c| !c.is_control()).collect();
+        if typed.is_empty() {
+            return false;
+        }
+        self.write(&typed);
+        true
+    }
+}
+
+/// the event for `key`, or none when the key only types text (that comes
+/// as `TextInput`) or is not a key a terminal sends. vanta picks the bytes:
+/// legacy xterm, modifyOtherKeys or the kitty protocol, whatever the shell
+/// asked for.
+pub fn key_event(key: KeyCode, mods: Modifiers, pressed: bool) -> Option<KeyEvent<'static>> {
+    let key = vanta_key(key)?;
+    let held = Mods {
+        shift: mods.shift,
+        alt: mods.alt,
+        ctrl: mods.ctrl,
+        logo: mods.meta,
+        ..Mods::default()
     };
-    Some(if m.alt { format!("{ESC}{base}") } else { base })
+    let types = matches!(key, Key::Char(_) | Key::Space);
+    if types && !held.alt && !held.ctrl && !held.logo {
+        return None;
+    }
+    Some(KeyEvent {
+        action: if pressed {
+            Action::Press
+        } else {
+            Action::Release
+        },
+        ..KeyEvent::press(key, held)
+    })
+}
+
+fn vanta_key(key: KeyCode) -> Option<Key> {
+    let letter = |c: char| Some(Key::Char(c));
+    match key {
+        KeyCode::A => letter('a'),
+        KeyCode::B => letter('b'),
+        KeyCode::C => letter('c'),
+        KeyCode::D => letter('d'),
+        KeyCode::E => letter('e'),
+        KeyCode::F => letter('f'),
+        KeyCode::G => letter('g'),
+        KeyCode::H => letter('h'),
+        KeyCode::I => letter('i'),
+        KeyCode::J => letter('j'),
+        KeyCode::K => letter('k'),
+        KeyCode::L => letter('l'),
+        KeyCode::M => letter('m'),
+        KeyCode::N => letter('n'),
+        KeyCode::O => letter('o'),
+        KeyCode::P => letter('p'),
+        KeyCode::Q => letter('q'),
+        KeyCode::R => letter('r'),
+        KeyCode::S => letter('s'),
+        KeyCode::T => letter('t'),
+        KeyCode::U => letter('u'),
+        KeyCode::V => letter('v'),
+        KeyCode::W => letter('w'),
+        KeyCode::X => letter('x'),
+        KeyCode::Y => letter('y'),
+        KeyCode::Z => letter('z'),
+        KeyCode::Key0 => letter('0'),
+        KeyCode::Key1 => letter('1'),
+        KeyCode::Key2 => letter('2'),
+        KeyCode::Key3 => letter('3'),
+        KeyCode::Key4 => letter('4'),
+        KeyCode::Key5 => letter('5'),
+        KeyCode::Key6 => letter('6'),
+        KeyCode::Key7 => letter('7'),
+        KeyCode::Key8 => letter('8'),
+        KeyCode::Key9 => letter('9'),
+        KeyCode::Minus => letter('-'),
+        KeyCode::Equals => letter('='),
+        KeyCode::LeftBracket => letter('['),
+        KeyCode::RightBracket => letter(']'),
+        KeyCode::Backslash => letter('\\'),
+        KeyCode::Semicolon => letter(';'),
+        KeyCode::Apostrophe => letter('\''),
+        KeyCode::Grave => letter('`'),
+        KeyCode::Comma => letter(','),
+        KeyCode::Period => letter('.'),
+        KeyCode::Slash => letter('/'),
+        KeyCode::Space => Some(Key::Space),
+        KeyCode::Enter => Some(Key::Enter),
+        KeyCode::Escape => Some(Key::Escape),
+        KeyCode::Tab => Some(Key::Tab),
+        KeyCode::Backspace => Some(Key::Backspace),
+        KeyCode::Delete => Some(Key::Delete),
+        KeyCode::Insert => Some(Key::Insert),
+        KeyCode::Home => Some(Key::Home),
+        KeyCode::End => Some(Key::End),
+        KeyCode::PageUp => Some(Key::PageUp),
+        KeyCode::PageDown => Some(Key::PageDown),
+        KeyCode::Up => Some(Key::Up),
+        KeyCode::Down => Some(Key::Down),
+        KeyCode::Left => Some(Key::Left),
+        KeyCode::Right => Some(Key::Right),
+        KeyCode::F1 => Some(Key::F(1)),
+        KeyCode::F2 => Some(Key::F(2)),
+        KeyCode::F3 => Some(Key::F(3)),
+        KeyCode::F4 => Some(Key::F(4)),
+        KeyCode::F5 => Some(Key::F(5)),
+        KeyCode::F6 => Some(Key::F(6)),
+        KeyCode::F7 => Some(Key::F(7)),
+        KeyCode::F8 => Some(Key::F(8)),
+        KeyCode::F9 => Some(Key::F(9)),
+        KeyCode::F10 => Some(Key::F(10)),
+        KeyCode::F11 => Some(Key::F(11)),
+        KeyCode::F12 => Some(Key::F(12)),
+        // aurea doesn't say which side; kitty reports left
+        KeyCode::Shift => Some(Key::Modifier(ModifierKey::LeftShift)),
+        KeyCode::Control => Some(Key::Modifier(ModifierKey::LeftCtrl)),
+        KeyCode::Alt => Some(Key::Modifier(ModifierKey::LeftAlt)),
+        KeyCode::Meta => Some(Key::Modifier(ModifierKey::LeftSuper)),
+        _ => None,
+    }
 }
 
 fn resolve(color: TermColor, default: Color) -> Color {
@@ -637,7 +636,6 @@ pub fn show(
     let mut style = ScrollStyle::new(ui.theme);
     style.smooth = !shifted;
     let mut focused = false;
-    let mut app_keys = shell.app_keys;
     ScrollArea::new(&mut shell.scroll, height)
         .style(style)
         .show(ui, Id::Terminal, rect, |ui, content, seen| {
@@ -649,7 +647,6 @@ pub fn show(
             let count = (seen.height / line_h).ceil() as usize + 1;
             let x0 = content.x + PAD;
             let window = term.window(first, count);
-            app_keys = window.application_cursor_keys;
             for (i, line) in window.rows.iter().enumerate() {
                 let y = content.y + PAD + (first + i) as f32 * line_h;
                 draw_row(ui, line, (x0, y), (cell, line_h), &font)?;
@@ -684,7 +681,6 @@ pub fn show(
             }
             Ok(())
         })?;
-    shell.app_keys = app_keys;
     // scrolled back to the bottom: follow again
     shell.follow = shell.scroll + rect.height >= height - line_h;
     Ok(focused)
@@ -693,6 +689,7 @@ pub fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vanta::keys::{DISAMBIGUATE, EVENT_TYPES};
 
     #[test]
     fn hosts_are_names_never_options() {
@@ -738,11 +735,11 @@ b",
         assert!(s.get_mut(9999).is_none());
     }
 
-    fn key(key: KeyCode, modifiers: Modifiers) -> WindowEvent {
-        WindowEvent::KeyInput {
-            key,
-            pressed: true,
-            modifiers,
+    /// what the shell gets for a key, under `modes`; empty when none.
+    fn sent(key: KeyCode, mods: Modifiers, modes: KeyModes) -> String {
+        match key_event(key, mods, true) {
+            Some(event) => String::from_utf8(encode(&event, modes)).expect("ascii"),
+            None => String::new(),
         }
     }
 
@@ -755,40 +752,96 @@ b",
             shift: true,
             ..none
         };
-        let sent = |k, m| bytes(&key(k, m), false);
-        assert_eq!(sent(KeyCode::Enter, none).as_deref(), Some("\r"));
-        assert_eq!(sent(KeyCode::Up, none).as_deref(), Some("\x1b[A"));
-        assert_eq!(sent(KeyCode::C, ctrl).as_deref(), Some("\x03"));
-        assert_eq!(sent(KeyCode::A, none), None, "letters come as text");
-        assert_eq!(sent(KeyCode::B, alt).as_deref(), Some("\x1bb"));
-        assert_eq!(sent(KeyCode::Backspace, alt).as_deref(), Some("\x1b\x7f"));
-        assert_eq!(sent(KeyCode::Left, ctrl).as_deref(), Some("\x1b[1;5D"));
-        assert_eq!(sent(KeyCode::Tab, shift).as_deref(), Some("\x1b[Z"));
-        assert_eq!(sent(KeyCode::Backspace, ctrl).as_deref(), Some("\x08"));
-        assert_eq!(sent(KeyCode::Delete, ctrl).as_deref(), Some("\x1b[3;5~"));
-        assert_eq!(sent(KeyCode::F1, none).as_deref(), Some("\x1bOP"));
-        assert_eq!(sent(KeyCode::F12, shift).as_deref(), Some("\x1b[24;2~"));
-        assert_eq!(sent(KeyCode::Space, ctrl).as_deref(), Some("\0"));
-        assert_eq!(sent(KeyCode::Insert, none).as_deref(), Some("\x1b[2~"));
-        let typed = WindowEvent::TextInput {
-            text: "ls\u{3}".into(),
-        };
-        assert_eq!(bytes(&typed, false).as_deref(), Some("ls"));
+        let legacy = KeyModes::default();
+        let sent = |k, m| sent(k, m, legacy);
+        assert_eq!(sent(KeyCode::Enter, none), "\r");
+        assert_eq!(sent(KeyCode::Up, none), "\x1b[A");
+        assert_eq!(sent(KeyCode::C, ctrl), "\x03");
+        assert_eq!(sent(KeyCode::A, none), "", "letters come as text");
+        assert_eq!(sent(KeyCode::B, alt), "\x1bb");
+        assert_eq!(sent(KeyCode::Backspace, alt), "\x1b\x7f");
+        assert_eq!(sent(KeyCode::Left, ctrl), "\x1b[1;5D");
+        assert_eq!(sent(KeyCode::Tab, shift), "\x1b[Z");
+        assert_eq!(sent(KeyCode::Backspace, ctrl), "\x08");
+        assert_eq!(sent(KeyCode::Delete, ctrl), "\x1b[3;5~");
+        assert_eq!(sent(KeyCode::F1, none), "\x1bOP");
+        assert_eq!(sent(KeyCode::F12, shift), "\x1b[24;2~");
+        assert_eq!(sent(KeyCode::Space, ctrl), "\0");
+        assert_eq!(sent(KeyCode::Insert, none), "\x1b[2~");
     }
 
     #[test]
     fn app_cursor_keys_use_esc_o() {
         let none = Modifiers::default();
         let ctrl = Modifiers { ctrl: true, ..none };
+        let app = KeyModes {
+            app_cursor: true,
+            ..KeyModes::default()
+        };
+        assert_eq!(sent(KeyCode::Up, none, app), "\x1bOA");
         assert_eq!(
-            bytes(&key(KeyCode::Up, none), true).as_deref(),
-            Some("\x1bOA")
-        );
-        assert_eq!(
-            bytes(&key(KeyCode::Up, ctrl), true).as_deref(),
-            Some("\x1b[1;5A"),
+            sent(KeyCode::Up, ctrl, app),
+            "\x1b[1;5A",
             "modified arrows keep the CSI form"
         );
+    }
+
+    #[test]
+    fn kitty_apps_get_escape_as_a_csi_u() {
+        let kitty = KeyModes {
+            kitty: DISAMBIGUATE,
+            ..KeyModes::default()
+        };
+        let none = Modifiers::default();
+        assert_eq!(sent(KeyCode::Escape, none, kitty), "\x1b[27u");
+        // a plain enter still types `reset` after an app died mid mode
+        assert_eq!(sent(KeyCode::Enter, none, kitty), "\r");
+    }
+
+    #[test]
+    fn releases_go_only_to_apps_that_asked() {
+        let none = Modifiers::default();
+        let up = key_event(KeyCode::Escape, none, false).expect("event");
+        assert!(encode(&up, KeyModes::default()).is_empty());
+        let types = KeyModes {
+            kitty: DISAMBIGUATE | EVENT_TYPES,
+            ..KeyModes::default()
+        };
+        assert_eq!(encode(&up, types), b"\x1b[27;1:3u");
+    }
+
+    #[test]
+    fn typed_text_and_meta_keys_stay_out_of_key_events() {
+        let none = Modifiers::default();
+        assert!(key_event(KeyCode::A, none, true).is_none());
+        assert!(key_event(KeyCode::Space, none, true).is_none());
+        let meta = Modifiers { meta: true, ..none };
+        let mut shell = Shell::default();
+        assert!(
+            !shell.key(KeyCode::C, meta, true),
+            "meta stays with the app"
+        );
+        assert!(shell.early.is_empty());
+    }
+
+    #[test]
+    fn typed_text_drops_control_characters() {
+        let mut shell = Shell::default();
+        assert!(shell.type_text("ls\u{3}"));
+        assert_eq!(shell.early, "ls");
+        assert!(!shell.type_text("\u{3}"));
+    }
+
+    #[test]
+    fn keys_before_start_are_queued_as_bytes() {
+        let mut shell = Shell::default();
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        };
+        assert!(shell.key(KeyCode::Enter, Modifiers::default(), true));
+        assert!(shell.key(KeyCode::C, ctrl, true));
+        assert_eq!(shell.early, "\r\x03");
     }
 
     #[test]
