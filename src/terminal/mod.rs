@@ -266,6 +266,37 @@ pub fn host_ok(host: &str) -> bool {
         })
 }
 
+/// a login shell on unix: an app started from the finder or a desktop
+/// launcher gets a bare `PATH`, and only a login shell reads the profile
+/// that adds homebrew, cargo and the rest.
+fn local_shell_args() -> Vec<std::ffi::OsString> {
+    if cfg!(unix) {
+        vec!["-l".into()]
+    } else {
+        Vec::new()
+    }
+}
+
+/// a UTF-8 locale for the shell when the app got none, as a mac app from
+/// the finder does; without one korean and other text come out broken.
+/// a locale the user set is left alone.
+fn utf8_locale(
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
+    let set = ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .any(|name| var(name).is_some_and(|v| !v.is_empty()));
+    if set || cfg!(windows) {
+        return Vec::new();
+    }
+    let utf8 = if cfg!(target_os = "macos") {
+        "en_US.UTF-8"
+    } else {
+        "C.UTF-8"
+    };
+    vec![("LANG".into(), utf8.into())]
+}
+
 /// starts a shell in `root`, or `ssh` to `remote` from there. runs on the
 /// worker; `wake` runs on vanta's reader thread after each chunk of output.
 pub fn spawn(
@@ -276,6 +307,8 @@ pub fn spawn(
 ) -> Result<Terminal, String> {
     let mut config = SpawnConfig {
         cwd: Some(root.to_path_buf()),
+        args: local_shell_args(),
+        env: utf8_locale(|name| std::env::var_os(name)),
         ..SpawnConfig::default()
     };
     if let Some(host) = remote {
@@ -690,6 +723,21 @@ pub fn show(
 mod tests {
     use super::*;
     use vanta::keys::{DISAMBIGUATE, EVENT_TYPES};
+
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_without_a_locale_gets_utf8_and_a_set_one_is_kept() {
+        let none = |_: &str| None;
+        let added = utf8_locale(none);
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0].0, "LANG");
+        assert!(added[0].1.to_string_lossy().ends_with("UTF-8"));
+        let korean = |name: &str| (name == "LC_ALL").then(|| "ko_KR.UTF-8".into());
+        assert!(utf8_locale(korean).is_empty(), "the user's locale wins");
+        let empty = |name: &str| (name == "LANG").then(std::ffi::OsString::new);
+        assert_eq!(utf8_locale(empty).len(), 1, "an empty LANG counts as none");
+        assert_eq!(local_shell_args(), ["-l"]);
+    }
 
     #[test]
     fn hosts_are_names_never_options() {
