@@ -112,9 +112,17 @@ pub fn delete_lines(text: &TextSnapshot, sel: Selection) -> Change {
 /// line comment marker for a language, if it has one.
 pub fn comment_for(language: Option<&str>) -> Option<&'static str> {
     Some(match language? {
-        "rust" | "c" | "verilog" | "systemverilog" | "bsv" | "oxygen" => "//",
-        "python" | "toml" | "yaml" | "sdc" => "#",
-        "vhdl" | "bh" => "--",
+        "rust" | "c" | "cpp" | "csharp" | "java" | "kotlin" | "scala" | "go" | "swift" | "dart"
+        | "javascript" | "typescript" | "php" | "zig" | "objc" | "protobuf" | "verilog"
+        | "systemverilog" | "bsv" | "oxygen" => "//",
+        "python" | "toml" | "yaml" | "sdc" | "shell" | "powershell" | "ruby" | "perl" | "r"
+        | "julia" | "nix" | "hcl" | "graphql" | "elixir" | "makefile" | "cmake" | "dockerfile"
+        | "gitignore" | "ini" => "#",
+        "vhdl" | "bh" | "haskell" | "lua" | "sql" => "--",
+        "erlang" | "latex" => "%",
+        "fortran" => "!",
+        "asm" => ";",
+        "batch" => "REM",
         _ => return None,
     })
 }
