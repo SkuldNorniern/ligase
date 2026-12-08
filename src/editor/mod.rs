@@ -574,17 +574,12 @@ pub fn tidy_for_save(docs: &mut Documents, view: ViewId, trim: bool, final_newli
     let lb = doc.line_break();
     let mut edits = Vec::new();
     if trim {
-        for line in 0..text.line_count() {
-            let Ok(start) = text.line_start(line) else {
-                continue;
-            };
-            let end = cursor::line_end(&text, line);
-            let Ok(body) = text.slice(start..end) else {
-                continue;
-            };
+        // one walk over the text; a lookup per line stalls a big file's save
+        for (start, line) in text.lines() {
+            let body = line.strip_suffix('\r').unwrap_or(&line);
             let kept = body.trim_end_matches([' ', '\t']).len();
             if kept < body.len() {
-                edits.push((start + kept..end, String::new()));
+                edits.push((start + kept..start + body.len(), String::new()));
             }
         }
     }
@@ -2482,6 +2477,10 @@ mod tests {
         assert!(!tidy_for_save(&mut docs, v, true, true), "already tidy");
         assert!(docs.undo(v));
         assert_eq!(text(&docs, v), "a  \nb\t\nc", "one undo step");
+        // crlf lines lose the spaces before `\r`, never the `\r`
+        let (mut docs, v) = open("x \t\r\ny \r\n");
+        assert!(tidy_for_save(&mut docs, v, true, true));
+        assert_eq!(text(&docs, v), "x\r\ny\r\n");
     }
 
     #[test]
