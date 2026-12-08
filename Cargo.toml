@@ -8,7 +8,7 @@ repository = "https://github.com/SkuldNorniern/ligase"
 
 [dependencies]
 aurea = { git = "https://github.com/SkuldNorniern/aurea", rev = "988e3de4f59c29f9b67477a1a416281fbe6c771e" }
-resolvase = { git = "https://github.com/SkuldNorniern/resolvase", rev = "60b9fb8959715471d84741ae81b0127f9580a1e2" }
+resolvase = { git = "https://github.com/SkuldNorniern/resolvase", rev = "a70c4e9d5cfb45770ad4c5d16f9ed7bf021bb49a" }
 vanta = { git = "https://github.com/SkuldNorniern/vanta", rev = "4d5682ac840f71ab3d1349e0ce52f53fc2e06c0a" }
 toml = "1"
 serde_json = "1"

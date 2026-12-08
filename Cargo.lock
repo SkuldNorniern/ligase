@@ -1056,7 +1056,7 @@ dependencies = [
 [[package]]
 name = "resolvase"
 version = "0.1.0"
-source = "git+https://github.com/SkuldNorniern/resolvase?rev=60b9fb8959715471d84741ae81b0127f9580a1e2#60b9fb8959715471d84741ae81b0127f9580a1e2"
+source = "git+https://github.com/SkuldNorniern/resolvase?rev=a70c4e9d5cfb45770ad4c5d16f9ed7bf021bb49a#a70c4e9d5cfb45770ad4c5d16f9ed7bf021bb49a"
 dependencies = [
  "unicode-segmentation",
 ]
