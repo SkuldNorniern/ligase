@@ -69,6 +69,44 @@ const LANGUAGES: &[(&str, &[&str])] = &[
         ],
     ),
     ("zig", &["zig"]),
+    ("dockerfile", &["dockerfile"]),
+    ("makefile", &["mk", "mak"]),
+    ("cmake", &["cmake"]),
+    ("haskell", &["hs", "lhs"]),
+    ("ocaml", &["ml", "mli", "mll", "mly"]),
+    ("elixir", &["ex", "exs"]),
+    ("erlang", &["erl", "hrl", "escript"]),
+    ("dart", &["dart"]),
+    ("scala", &["scala", "sc", "sbt"]),
+    ("r", &["r", "rprofile"]),
+    ("julia", &["jl"]),
+    ("nix", &["nix"]),
+    ("hcl", &["tf", "tfvars", "hcl", "nomad"]),
+    ("protobuf", &["proto"]),
+    ("graphql", &["graphql", "gql"]),
+    ("latex", &["tex", "sty", "cls", "ltx"]),
+    ("perl", &["pl", "pm", "pod"]),
+    ("fortran", &["f90", "f95", "f03", "f08", "f", "for", "f77"]),
+    ("objc", &["m", "mm"]),
+    ("batch", &["bat", "cmd"]),
+    ("asm", &["asm", "s", "nasm", "masm"]),
+];
+
+/// files known by their whole name, not an extension.
+const FILES: &[(&str, &[&str])] = &[
+    ("dockerfile", &["Dockerfile", "Containerfile"]),
+    ("makefile", &["Makefile", "makefile", "GNUmakefile"]),
+    ("cmake", &["CMakeLists.txt"]),
+    (
+        "gitignore",
+        &[
+            ".gitignore",
+            ".dockerignore",
+            ".npmignore",
+            ".prettierignore",
+            ".eslintignore",
+        ],
+    ),
 ];
 
 /// the bundled language called `name`, for an extension borrowing its
@@ -90,6 +128,12 @@ pub struct Associations {
 /// sylven language for a file: by its extension, then by what extensions
 /// added.
 pub fn language_for(path: &Path, extra: &Associations) -> Option<&'static str> {
+    let name = path.file_name().and_then(|n| n.to_str());
+    if let Some(name) = name
+        && let Some((lang, _)) = FILES.iter().find(|(_, names)| names.contains(&name))
+    {
+        return Some(lang);
+    }
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -101,7 +145,6 @@ pub fn language_for(path: &Path, extra: &Associations) -> Option<&'static str> {
     {
         return Some(lang);
     }
-    let name = path.file_name().and_then(|n| n.to_str());
     name.and_then(|n| extra.files.get(n))
         .or_else(|| ext.and_then(|e| extra.extensions.get(&e)))
         .copied()
@@ -463,18 +506,24 @@ mod tests {
         assert_eq!(language_for(Path::new("a/main.RS"), &none), Some("rust"));
         assert_eq!(language_for(Path::new("Cargo.toml"), &none), Some("toml"));
         assert_eq!(language_for(Path::new("notes.txt"), &none), None);
-        assert_eq!(language_for(Path::new("Makefile"), &none), None);
+        assert_eq!(language_for(Path::new("Makefile"), &none), Some("makefile"));
+        assert_eq!(
+            language_for(Path::new("x/CMakeLists.txt"), &none),
+            Some("cmake"),
+            "a whole name beats its extension"
+        );
+        assert_eq!(language_for(Path::new("makefile.bak"), &none), None);
         let mut extra = Associations::default();
         extra.extensions.insert("lean".into(), "rust");
         extra.extensions.insert("rs".into(), "c");
-        extra.files.insert("Makefile".into(), "shell");
+        extra.files.insert("Justfile".into(), "shell");
         assert_eq!(language_for(Path::new("a.LEAN"), &extra), Some("rust"));
         assert_eq!(
             language_for(Path::new("a.rs"), &extra),
             Some("rust"),
             "bundled wins"
         );
-        assert_eq!(language_for(Path::new("x/Makefile"), &extra), Some("shell"));
+        assert_eq!(language_for(Path::new("x/Justfile"), &extra), Some("shell"));
         assert_eq!(bundled("python"), Some("python"));
         assert_eq!(bundled("nope"), None);
     }
