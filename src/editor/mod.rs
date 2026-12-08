@@ -771,6 +771,8 @@ pub struct Shown {
     pub pointing: Option<(usize, Point)>,
     /// what the agent change marks asked for.
     pub review: Option<Review>,
+    /// the lines drawn, first to past the last.
+    pub lines: Range<usize>,
 }
 
 /// what a click on the agent's changes asks for, by change number.
@@ -1498,6 +1500,9 @@ pub fn show(
                     break;
                 };
                 visible.push((line, piece.clone(), k == 0, k + 1 == pieces.len()));
+            }
+            if let (Some(a), Some(b)) = (visible.first(), visible.last()) {
+                shown.lines = a.0..b.0 + 1;
             }
             let row_y = |i: usize| content.y + (first_row + i) as f32 * line_h;
             let text_x = content.x + gutter;
@@ -2262,6 +2267,7 @@ pub fn show(
     view.wrap = cache;
     multi::merge(view);
     view.preedit = preedit;
+    view.seen = shown.lines.clone();
     shown.review = review.or(shown.review);
     Ok(shown)
 }

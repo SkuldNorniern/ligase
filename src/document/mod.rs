@@ -44,8 +44,10 @@ pub struct Document {
     pub folds: Vec<Range<usize>>,
     /// named things from the parser, moved along with edits.
     pub symbols: Vec<syntax::Symbol>,
-    /// newest revision sent for colouring.
+    /// newest revision sent for colouring, and the part of the text asked
+    /// for when the file is too big to colour whole.
     asked: Option<Revision>,
+    asked_window: Option<Range<usize>>,
     /// language server diagnostics, moved along with edits.
     pub diags: Vec<Diag>,
     /// text the server is still checking, and whether it stopped there on a
@@ -207,6 +209,9 @@ pub struct View {
     pub goto: Option<(Point, Encoding)>,
     /// tab stops of the snippet just put in; tab walks them.
     pub snippet: Option<crate::editor::snippet::Session>,
+    /// lines drawn last frame; a file too big to colour whole is coloured
+    /// around them.
+    pub seen: Range<usize>,
 }
 
 #[derive(Default)]
@@ -277,6 +282,7 @@ impl Documents {
                 folds: Vec::new(),
                 symbols: Vec::new(),
                 asked: None,
+                asked_window: None,
                 diags: Vec::new(),
                 busy: Vec::new(),
                 agent: Vec::new(),
@@ -393,6 +399,7 @@ impl Documents {
                 goto: None,
                 snippet: None,
                 old_shown: None,
+                seen: 0..0,
             },
         );
         id
@@ -521,17 +528,56 @@ impl Documents {
     }
 
     /// loaded documents whose current text has not been sent for colours.
-    pub fn wanting_colours(&mut self) -> Vec<(DocumentId, &'static str, TextSnapshot)> {
+    pub fn wanting_colours(&mut self) -> Vec<syntax::Want> {
         let mut out = Vec::new();
         for (&id, doc) in &mut self.docs {
             let Some(language) = doc.language else {
                 continue;
             };
-            let now = doc.buffer.revision();
-            if doc.load == Load::Ready && doc.asked != Some(now) {
-                doc.asked = Some(now);
-                out.push((id, language, doc.buffer.snapshot()));
+            if doc.load != Load::Ready {
+                continue;
             }
+            let now = doc.buffer.revision();
+            let text = doc.buffer.snapshot();
+            if text.len() <= syntax::MAX_COLOURED {
+                if doc.asked != Some(now) {
+                    doc.asked = Some(now);
+                    doc.asked_window = None;
+                    out.push(syntax::Want {
+                        doc: id,
+                        language,
+                        text,
+                        window: None,
+                    });
+                }
+                continue;
+            }
+            // a big file: colour around what its views show
+            let Some(seen) = self
+                .views
+                .values()
+                .filter(|v| v.doc == id && !v.seen.is_empty())
+                .map(|v| v.seen.clone())
+                .next()
+            else {
+                continue;
+            };
+            let covered = doc.asked_window.as_ref().is_some_and(|w| {
+                let need = syntax::seen_bytes(&text, &seen);
+                w.start <= need.start && need.end <= w.end
+            });
+            if doc.asked == Some(now) && covered {
+                continue;
+            }
+            let window = syntax::window_for(&text, &seen);
+            doc.asked = Some(now);
+            doc.asked_window = Some(window.clone());
+            out.push(syntax::Want {
+                doc: id,
+                language,
+                text,
+                window: Some(window),
+            });
         }
         out
     }
@@ -1135,7 +1181,7 @@ mod tests {
         let asked = docs.wanting_colours();
         assert_eq!(asked.len(), 1, "only the file with a language");
         assert!(docs.wanting_colours().is_empty());
-        let old = asked[0].2.revision();
+        let old = asked[0].text.revision();
         docs.edit(v, vec![(0..0, " ".into())], false);
         docs.coloured(Parsed {
             doc: a,
@@ -1145,7 +1191,7 @@ mod tests {
             symbols: Vec::new(),
         });
         assert!(docs.doc(a).unwrap().spans.is_empty(), "stale parse dropped");
-        let now = docs.wanting_colours()[0].2.revision();
+        let now = docs.wanting_colours()[0].text.revision();
         docs.coloured(Parsed {
             doc: a,
             revision: now,
@@ -1154,6 +1200,30 @@ mod tests {
             symbols: Vec::new(),
         });
         assert_eq!(docs.doc(a).unwrap().spans.len(), 1);
+    }
+
+    #[test]
+    fn a_big_file_is_coloured_around_its_view_and_asked_again_off_it() {
+        let mut docs = Documents::default();
+        let (a, _) = docs.open(Path::new("big.rs"));
+        let v = docs.add_view(a);
+        let line = "let value = compute(alpha, beta) + other; // note\n";
+        let big = line.repeat(syntax::MAX_COLOURED / line.len() + 1000);
+        docs.loaded(a, Ok(big));
+        assert!(docs.wanting_colours().is_empty(), "nothing drawn yet");
+        docs.view_mut(v).unwrap().seen = 1000..1040;
+        let asked = docs.wanting_colours();
+        let window = asked[0].window.clone().expect("a window, not the file");
+        let text = &asked[0].text;
+        assert!(window.start <= text.line_start(1000).unwrap());
+        assert!(window.end >= text.line_start(1040).unwrap());
+        assert!(window.len() < 1024 * 1024);
+        // a small scroll stays inside, a jump far away asks again
+        docs.view_mut(v).unwrap().seen = 1100..1140;
+        assert!(docs.wanting_colours().is_empty());
+        docs.view_mut(v).unwrap().seen = 60_000..60_040;
+        let far = docs.wanting_colours();
+        assert!(far[0].window.as_ref().unwrap().start > window.end);
     }
 
     #[test]

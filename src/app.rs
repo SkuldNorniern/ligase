@@ -4894,8 +4894,8 @@ impl App {
         while let Some(parsed) = self.syntax.take() {
             self.docs.coloured(parsed);
         }
-        for (doc, language, text) in self.docs.wanting_colours() {
-            self.syntax.ask(doc, language, text);
+        for want in self.docs.wanting_colours() {
+            self.syntax.ask(want);
         }
         while let Some(done) = self.jobs.take().or_else(|| self.procs.take()) {
             match done {

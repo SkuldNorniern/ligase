@@ -170,6 +170,51 @@ struct Ask {
     doc: DocumentId,
     language: &'static str,
     text: TextSnapshot,
+    window: Option<Range<usize>>,
+}
+
+/// a document that wants colours: all of it, or just `window` when it is
+/// too big to parse whole.
+pub struct Want {
+    pub doc: DocumentId,
+    pub language: &'static str,
+    pub text: TextSnapshot,
+    pub window: Option<Range<usize>>,
+}
+
+/// lines around the ones on view that a big file gets coloured in.
+const WINDOW_LINES: usize = 400;
+/// most bytes parsed around the view; one long minified line stays cheap.
+const WINDOW_MAX: usize = 512 * 1024;
+
+/// the bytes of lines `seen`, clamped to the text.
+pub fn seen_bytes(text: &TextSnapshot, seen: &Range<usize>) -> Range<usize> {
+    let last = text.line_count().saturating_sub(1);
+    let start = text.line_start(seen.start.min(last)).unwrap_or(0);
+    let end = text
+        .line_range(seen.end.saturating_sub(1).min(last))
+        .map_or(text.len(), |r| r.end);
+    start..end.max(start)
+}
+
+/// what to parse of a big file to colour lines `seen`: whole lines around
+/// them, or at most `WINDOW_MAX` bytes on char edges when lines are long.
+pub fn window_for(text: &TextSnapshot, seen: &Range<usize>) -> Range<usize> {
+    let wide = seen.start.saturating_sub(WINDOW_LINES)..seen.end + WINDOW_LINES;
+    let lines = seen_bytes(text, &wide);
+    if lines.len() <= WINDOW_MAX {
+        return lines;
+    }
+    let need = seen_bytes(text, seen);
+    let mut start = need.start.saturating_sub(WINDOW_MAX / 4).max(lines.start);
+    let mut end = (start + WINDOW_MAX).min(text.len());
+    while start > 0 && !text.is_char_boundary(start) {
+        start -= 1;
+    }
+    while end < text.len() && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    start..end
 }
 
 /// what the worker is sent.
@@ -255,12 +300,13 @@ impl Syntax {
     }
 
     /// asks for colours of `text`. false when there is no worker.
-    pub fn ask(&self, doc: DocumentId, language: &'static str, text: TextSnapshot) -> bool {
+    pub fn ask(&self, want: Want) -> bool {
         self.to_worker.as_ref().is_some_and(|tx| {
             tx.send(Msg::Ask(Ask {
-                doc,
-                language,
-                text,
+                doc: want.doc,
+                language: want.language,
+                text: want.text,
+                window: want.window,
             }))
             .is_ok()
         })
@@ -299,11 +345,19 @@ fn parse(engine: &SyntaxEngine, ask: Ask) -> Parsed {
     let mut spans = Spans::new();
     let mut folds = Vec::new();
     let mut symbols = Vec::new();
-    if ask.text.len() <= MAX_COLOURED {
+    let whole = ask.text.len() <= MAX_COLOURED;
+    // a big file: just the window, as its own text; spans shift back after
+    let (window, source) = match (&ask.window, whole) {
+        (_, true) => (None, Some(String::from(&ask.text))),
+        (Some(w), false) => (Some(w.clone()), ask.text.slice(w.clone()).ok()),
+        (None, false) => (None, None),
+    };
+    let shift = window.as_ref().map_or(0, |w| w.start);
+    if let Some(source) = source {
         let source = sylven::TextSnapshot::new(
             sylven::DocumentId(0),
             sylven::RevisionId(revision.get()),
-            String::from(&ask.text),
+            source,
         );
         // a parser bug on some odd file must not end colouring for every
         // file: that one file just stays plain
@@ -315,7 +369,11 @@ fn parse(engine: &SyntaxEngine, ask: Ask) -> Parsed {
                 .features
                 .highlights
                 .iter()
-                .map(|h| (h.range.start().to_usize()..h.range.end().to_usize(), h.kind))
+                .map(|h| {
+                    let range =
+                        h.range.start().to_usize() + shift..h.range.end().to_usize() + shift;
+                    (range, h.kind)
+                })
                 .filter(|(range, _)| !range.is_empty())
                 .collect();
             spans.sort_by_key(|(range, _)| range.start);
@@ -341,6 +399,11 @@ fn parse(engine: &SyntaxEngine, ask: Ask) -> Parsed {
                 .collect();
         }
     }
+    // folds and symbols of a part would be wrong for the whole file
+    if window.is_some() {
+        folds.clear();
+        symbols.clear();
+    }
     Parsed {
         doc: ask.doc,
         revision,
@@ -354,6 +417,45 @@ fn parse(engine: &SyntaxEngine, ask: Ask) -> Parsed {
 mod tests {
     use super::*;
     use resolvase::TextBuffer;
+
+    #[test]
+    fn one_long_line_gets_a_capped_window_on_char_edges() {
+        let line = "가".repeat(2 * 1024 * 1024);
+        let text = TextBuffer::from_text(&line).snapshot();
+        let window = window_for(&text, &(0..1));
+        assert!(window.len() <= WINDOW_MAX);
+        assert!(text.is_char_boundary(window.start) && text.is_char_boundary(window.end));
+    }
+
+    #[test]
+    fn a_window_parse_puts_spans_back_on_the_whole_text() {
+        let mut engine = SyntaxEngine::new();
+        sylven_runtime::register_bundled(engine.registry_mut());
+        let filler = "// filler line\n".repeat(MAX_COLOURED / 15 + 10);
+        let text = TextBuffer::from_text(&format!("{filler}fn main() {{}}\n")).snapshot();
+        let at = text.len() - "fn main() {}\n".len();
+        let window = at - 30..text.len();
+        let parsed = parse(
+            &engine,
+            Ask {
+                doc: crate::document::Documents::default()
+                    .open(Path::new("a.rs"))
+                    .0,
+                language: "rust",
+                text,
+                window: Some(window.clone()),
+            },
+        );
+        assert!(
+            parsed
+                .spans
+                .iter()
+                .any(|(r, k)| *r == (at..at + 2) && *k == HighlightKind::Keyword),
+            "`fn` at its place in the file"
+        );
+        assert!(parsed.spans.iter().all(|(r, _)| r.start >= window.start));
+        assert!(parsed.folds.is_empty() && parsed.symbols.is_empty());
+    }
 
     #[test]
     fn languages_by_extension() {
@@ -390,6 +492,7 @@ mod tests {
                     .0,
                 language: "rust",
                 text,
+                window: None,
             },
         );
         assert!(
