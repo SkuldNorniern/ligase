@@ -1293,7 +1293,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "sylven"
 version = "0.1.0"
-source = "git+https://github.com/SkuldNorniern/sylven?rev=f51e7b42ecec2072545c9f300d28f682073dad32#f51e7b42ecec2072545c9f300d28f682073dad32"
+source = "git+https://github.com/SkuldNorniern/sylven?rev=078c2557c3f59f9426a17848a6328c7b1ef05c17#078c2557c3f59f9426a17848a6328c7b1ef05c17"
 dependencies = [
  "sylven-dsl",
  "sylven-lex",
@@ -1305,12 +1305,12 @@ dependencies = [
 [[package]]
 name = "sylven-dsl"
 version = "0.1.0"
-source = "git+https://github.com/SkuldNorniern/sylven?rev=f51e7b42ecec2072545c9f300d28f682073dad32#f51e7b42ecec2072545c9f300d28f682073dad32"
+source = "git+https://github.com/SkuldNorniern/sylven?rev=078c2557c3f59f9426a17848a6328c7b1ef05c17#078c2557c3f59f9426a17848a6328c7b1ef05c17"
 
 [[package]]
 name = "sylven-lex"
 version = "0.1.0"
-source = "git+https://github.com/SkuldNorniern/sylven?rev=f51e7b42ecec2072545c9f300d28f682073dad32#f51e7b42ecec2072545c9f300d28f682073dad32"
+source = "git+https://github.com/SkuldNorniern/sylven?rev=078c2557c3f59f9426a17848a6328c7b1ef05c17#078c2557c3f59f9426a17848a6328c7b1ef05c17"
 dependencies = [
  "sylven-text",
 ]
@@ -1318,7 +1318,7 @@ dependencies = [
 [[package]]
 name = "sylven-parse"
 version = "0.1.0"
-source = "git+https://github.com/SkuldNorniern/sylven?rev=f51e7b42ecec2072545c9f300d28f682073dad32#f51e7b42ecec2072545c9f300d28f682073dad32"
+source = "git+https://github.com/SkuldNorniern/sylven?rev=078c2557c3f59f9426a17848a6328c7b1ef05c17#078c2557c3f59f9426a17848a6328c7b1ef05c17"
 dependencies = [
  "sylven-lex",
  "sylven-text",
@@ -1328,7 +1328,7 @@ dependencies = [
 [[package]]
 name = "sylven-runtime"
 version = "0.1.0"
-source = "git+https://github.com/SkuldNorniern/sylven?rev=f51e7b42ecec2072545c9f300d28f682073dad32#f51e7b42ecec2072545c9f300d28f682073dad32"
+source = "git+https://github.com/SkuldNorniern/sylven?rev=078c2557c3f59f9426a17848a6328c7b1ef05c17#078c2557c3f59f9426a17848a6328c7b1ef05c17"
 dependencies = [
  "sylven",
  "sylven-dsl",
@@ -1341,12 +1341,12 @@ dependencies = [
 [[package]]
 name = "sylven-text"
 version = "0.1.0"
-source = "git+https://github.com/SkuldNorniern/sylven?rev=f51e7b42ecec2072545c9f300d28f682073dad32#f51e7b42ecec2072545c9f300d28f682073dad32"
+source = "git+https://github.com/SkuldNorniern/sylven?rev=078c2557c3f59f9426a17848a6328c7b1ef05c17#078c2557c3f59f9426a17848a6328c7b1ef05c17"
 
 [[package]]
 name = "sylven-tree"
 version = "0.1.0"
-source = "git+https://github.com/SkuldNorniern/sylven?rev=f51e7b42ecec2072545c9f300d28f682073dad32#f51e7b42ecec2072545c9f300d28f682073dad32"
+source = "git+https://github.com/SkuldNorniern/sylven?rev=078c2557c3f59f9426a17848a6328c7b1ef05c17#078c2557c3f59f9426a17848a6328c7b1ef05c17"
 dependencies = [
  "sylven-lex",
  "sylven-text",
@@ -1574,7 +1574,7 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 [[package]]
 name = "vanta"
 version = "0.1.0"
-source = "git+https://github.com/SkuldNorniern/vanta?rev=7ba4906f507f683109db2b8658b6a4bbf0fea013#7ba4906f507f683109db2b8658b6a4bbf0fea013"
+source = "git+https://github.com/SkuldNorniern/vanta?rev=4d5682ac840f71ab3d1349e0ce52f53fc2e06c0a#4d5682ac840f71ab3d1349e0ce52f53fc2e06c0a"
 
 [[package]]
 name = "vcpkg"
