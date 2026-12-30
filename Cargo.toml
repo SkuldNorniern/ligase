@@ -7,7 +7,7 @@ description = "native, modular development environment"
 repository = "https://github.com/SkuldNorniern/ligase"
 
 [dependencies]
-aurea = { git = "https://github.com/SkuldNorniern/aurea", rev = "2774261b6f72e4828ce532e404b5005f297a78e0" }
+aurea = { git = "https://github.com/SkuldNorniern/aurea", rev = "2774261b6f72e4828ce532e404b5005f297a78e0", features = ["zengpu"] }
 resolvase = { git = "https://github.com/SkuldNorniern/resolvase", rev = "a70c4e9d5cfb45770ad4c5d16f9ed7bf021bb49a" }
 vanta = { git = "https://github.com/SkuldNorniern/vanta", rev = "4d5682ac840f71ab3d1349e0ce52f53fc2e06c0a" }
 toml = "1"
@@ -29,3 +29,14 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 
 [build-dependencies]
 winres = "0.1"
+
+# zengpu 0.2.0 from git, as aurea patches it. drop once it is on crates.io
+[patch.crates-io]
+zengpu = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+zengpu-hal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+zengpu-vulkan = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+zengpu-metal = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+zengpu-shader = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+zengpu-zsl = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+zengpu-zslc = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }
+zengpu-spv = { git = "https://github.com/SkuldNorniern/ZenGPU", rev = "d306a9cd3f4ee95e8c11564a60fd0efdfdaddf47" }

@@ -14,6 +14,8 @@ what ships inside ligase besides its own code, and what each license asks.
 
 - **hayro** and its parts (`hayro-syntax`, `-interpret`, `-font`, `-cmap`, `-jpeg2000`, `-jbig2`, `-ccitt`; `Apache-2.0 OR MIT`): draws pdf pages, pure rust. `hayro-font` carries the Foxit base 14 fonts taken from pdfium (`BSD-3-Clause`): keep their notice. `hayro-interpret` carries a CGATS icc profile under its own permissive terms (`assets/CGATS_LICENSE.txt` in the crate). **brotli** (`BSD-3-Clause`) unpacks its cmaps.
 
+- **zengpu** and its parts (`zengpu-hal`, `-vulkan`, `-metal`, `-shader`, `-zsl`, `-zslc`, `-spv`, `zen-window-handle`; `Apache-2.0`): gpu drawing through aurea, only when `renderer = "gpu"`. keep the notice. **ash** (`MIT OR Apache-2.0`) talks to vulkan; the vulkan loader is the system's, not shipped. **libloading** (`ISC`) opens it at run time: keep its notice. on macos **metal**, **core-graphics-types**, **foreign-types** (`MIT OR Apache-2.0`), **objc**, **block**, **malloc_buf** (`MIT`).
+
 ## build only, not shipped
 
 - **winres** (`MIT`): puts the icon in the windows exe at build time.
