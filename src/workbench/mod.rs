@@ -58,10 +58,10 @@ impl Default for Workbench {
     fn default() -> Self {
         let mut panels = Panels::default();
         side_panes(&mut panels);
+        // the welcome tab alone: the terminal opens when asked for, so a
+        // plain start runs no shell
         let welcome = panels.pane(Panel::Welcome);
         let mut tree = DockTree::new(welcome);
-        let terminal = panels.pane(Panel::Terminal);
-        tree.insert_sized(terminal, welcome, DockSide::Bottom, 0.28);
         tree.activate(welcome);
         Self {
             dock: Dock::new(tree),
@@ -517,7 +517,9 @@ impl Workbench {
                 Some(panels.pane(panel))
             })
             .collect();
-        let plan = map_plan(plan, &|slot| slots.get(slot).copied().flatten())?;
+        // every pane gone (a deleted file was the only tab): the side bar
+        // and the rest still come back, around a welcome tab
+        let plan = map_plan(plan, &|slot| slots.get(slot).copied().flatten());
         let side_panel = |key: &str| match file.get(key).and_then(toml::Value::as_str) {
             Some("explorer") => Some(Some(Panel::Explorer)),
             Some("search") => Some(Some(Panel::Search)),
@@ -540,8 +542,12 @@ impl Workbench {
                 side.width = width;
             }
         }
+        let tree = match plan {
+            Some(plan) => DockTree::from_plan(&plan),
+            None => DockTree::new(panels.pane(Panel::Welcome)),
+        };
         let mut bench = Workbench {
-            dock: Dock::new(DockTree::from_plan(&plan)),
+            dock: Dock::new(tree),
             panels,
             side,
         };
@@ -803,6 +809,7 @@ mod tests {
     #[test]
     fn bottom_views_join_the_terminal_and_go_on_drop() {
         let mut bench = Workbench::default();
+        bench.toggle(Panel::Terminal);
         bench.show(Panel::BottomView(0));
         let view = bench.panels.find(Panel::BottomView(0)).unwrap();
         let terminal = bench.panels.find(Panel::Terminal).unwrap();
@@ -822,10 +829,15 @@ mod tests {
     #[test]
     fn tools_hide_and_come_back() {
         let mut bench = Workbench::default();
+        assert!(
+            !in_tree(&bench, Panel::Terminal),
+            "no shell on a plain start"
+        );
+        bench.toggle(Panel::Terminal);
+        assert!(in_tree(&bench, Panel::Terminal));
         bench.toggle(Panel::Terminal);
         assert!(!in_tree(&bench, Panel::Terminal));
         bench.toggle(Panel::Terminal);
-        assert!(in_tree(&bench, Panel::Terminal));
         let terminal = bench.panels.find(Panel::Terminal).unwrap();
         let mut docs = Documents::default();
         assert_eq!(bench.close(terminal, &mut docs), Ok(()));
@@ -841,7 +853,6 @@ mod tests {
         let b = open_file(&mut docs, "/home/x/lib (copy), v2.rs");
         bench.show_editor(a);
         bench.show_editor(b);
-        bench.toggle(Panel::Terminal);
         bench.show(Panel::Git);
         bench.side.width = 333.0;
         let saved = bench.save(&docs, |_| None);
