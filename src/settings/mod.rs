@@ -17,6 +17,16 @@ pub enum ThemeChoice {
     System,
 }
 
+/// what draws the window. read once at start: a change applies on the next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Renderer {
+    #[default]
+    Cpu,
+    /// zengpu: vulkan, or metal on a mac. falls back to the cpu when no gpu
+    /// opens.
+    Gpu,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineNumbers {
     On,
@@ -68,6 +78,7 @@ pub enum SidePlace {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub theme: ThemeChoice,
+    pub renderer: Renderer,
     /// "en", "ko", or none for the system language.
     pub language: Option<String>,
     pub editor_font: Option<String>,
@@ -136,6 +147,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: ThemeChoice::Dark,
+            renderer: Renderer::Cpu,
             language: None,
             editor_font: None,
             editor_size: 14.0,
@@ -195,6 +207,7 @@ pub const STARTER: &str = r#"# ligase settings. remove the # in front of a line 
 # caret_blink = true
 # smooth_caret = true
 # line_numbers = "on"       # "on", "relative" or "off"
+# renderer = "cpu"          # "cpu" or "gpu"; applies on the next start
 # current_line = true
 # indent_guides = true
 # breadcrumbs = true
@@ -547,6 +560,11 @@ fn apply(out: &mut Settings, key: &str, value: &toml::Value) -> bool {
             Some(_) => out.caret = CaretStyle::Underline,
             None => return false,
         },
+        "renderer" => match word(value, &["cpu", "gpu"]) {
+            Some("gpu") => out.renderer = Renderer::Gpu,
+            Some(_) => out.renderer = Renderer::Cpu,
+            None => return false,
+        },
         "line_numbers" => match word(value, &["on", "relative", "off"]) {
             Some("on") => out.line_numbers = LineNumbers::On,
             Some("relative") => out.line_numbers = LineNumbers::Relative,
@@ -752,6 +770,13 @@ pub const FIELDS: &[Field] = &[
         kind: FieldKind::Toggle,
     },
     Field {
+        key: "renderer",
+        label: "Renderer",
+        about: "What draws the window. GPU falls back to the CPU when none opens. Applies on the next start.",
+        group: "Look",
+        kind: FieldKind::Choice(&["cpu", "gpu"]),
+    },
+    Field {
         key: "line_numbers",
         label: "Line Numbers",
         about: "Gutter line numbers. Relative counts from the caret line.",
@@ -932,6 +957,10 @@ pub fn current(s: &Settings, key: &str) -> Option<String> {
             CaretStyle::Bar => "bar",
             CaretStyle::Block => "block",
             CaretStyle::Underline => "underline",
+        }),
+        "renderer" => quote(match s.renderer {
+            Renderer::Cpu => "cpu",
+            Renderer::Gpu => "gpu",
         }),
         "line_numbers" => quote(match s.line_numbers {
             LineNumbers::On => "on",
@@ -1215,6 +1244,24 @@ command = \"x\"
     }
 
     #[test]
+    fn renderer_is_the_cpu_unless_gpu_is_asked_and_writes_back() {
+        assert_eq!(Settings::default().renderer, Renderer::Cpu);
+        let (s, problems) = parse("renderer = \"gpu\"");
+        let s = s.unwrap();
+        assert_eq!(s.renderer, Renderer::Gpu);
+        assert!(problems.is_empty());
+        let back = with_line("", "renderer", current(&s, "renderer").as_deref());
+        assert_eq!(parse(&back).0.unwrap().renderer, Renderer::Gpu);
+        let (s, problems) = parse("renderer = \"metal\"");
+        assert_eq!(
+            s.unwrap().renderer,
+            Renderer::Cpu,
+            "a bad value keeps the cpu"
+        );
+        assert_eq!(problems.len(), 1);
+    }
+
+    #[test]
     fn broken_file_gives_defaults_and_why() {
         let (s, problems) = parse("theme = ");
         assert_eq!(s, None, "the settings in force stay");
@@ -1261,6 +1308,7 @@ command = \"x\"
             "caret_blink",
             "smooth_caret",
             "line_numbers",
+            "renderer",
             "current_line",
             "indent_guides",
             "breadcrumbs",

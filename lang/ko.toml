@@ -184,6 +184,8 @@
 "Blink the caret when idle." = "유휴 상태에서 캐럿 깜박임"
 "Animate caret movement." = "캐럿 이동 애니메이션"
 "Gutter line numbers. Relative counts from the caret line." = "거터 줄 번호. 상대 번호는 캐럿 줄 기준"
+"Renderer" = "렌더러"
+"What draws the window. GPU falls back to the CPU when none opens. Applies on the next start." = "창을 그리는 방식. GPU를 열 수 없으면 CPU로 그림. 다음 실행부터 적용"
 "Highlight the current line." = "현재 줄 강조"
 "Show vertical indent guides." = "들여쓰기 안내선 표시"
 "Show problem and search marks beside the scroll bar." = "스크롤 바 옆에 문제와 찾기 표시"

@@ -1027,6 +1027,11 @@ impl App {
             .run(move || Done::Branch(crate::git::branch(&root)));
     }
 
+    /// the theme's background, for the window before the first frame.
+    pub fn background(&self) -> aurea::render::Color {
+        self.theme.palette.background
+    }
+
     pub fn title(&self) -> String {
         // a new window has no folder to name
         if self.blank {

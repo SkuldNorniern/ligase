@@ -104,6 +104,54 @@ fn with_line(arg: PathBuf) -> (PathBuf, Option<usize>) {
     (arg, None)
 }
 
+/// the renderer asked for: `LIGASE_RENDERER=cpu|gpu`, else the settings
+/// file. read once before any window, like the language; a bad or missing
+/// file means the cpu.
+fn renderer() -> settings::Renderer {
+    match std::env::var("LIGASE_RENDERER").as_deref() {
+        Ok("gpu") => return settings::Renderer::Gpu,
+        Ok("cpu") => return settings::Renderer::Cpu,
+        _ => {}
+    }
+    let Some(path) = settings::path() else {
+        return settings::Renderer::Cpu;
+    };
+    // a settings file is small; a huge one is not read here
+    let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= 1024 * 1024);
+    let text = small.then(|| std::fs::read_to_string(&path).ok()).flatten();
+    text.and_then(|t| settings::parse(&t).0)
+        .map_or(settings::Renderer::Cpu, |s| s.renderer)
+}
+
+/// the canvas, put in the window: the gpu one when asked for and one opens,
+/// else the cpu one. a gpu only opens on its first draw, so that draw is
+/// the test. the canvas is the whole window: a stack around it keeps its
+/// first height and insets on macOS.
+fn open_canvas(
+    window: &mut Window,
+    renderer: settings::Renderer,
+    background: aurea::render::Color,
+) -> AureaResult<Canvas> {
+    let attach = |window: &mut Window, backend| -> AureaResult<Canvas> {
+        let canvas = Canvas::new(WIDTH, HEIGHT, backend)?;
+        // os repaints before the app's first frame clear, not show white
+        canvas.set_background_color(background);
+        canvas.set_draw_callback(move |ctx| ctx.clear(background))?;
+        window.set_content(canvas.clone())?;
+        Ok(canvas)
+    };
+    if renderer == settings::Renderer::Gpu {
+        match attach(window, RendererBackend::ZenGpu) {
+            Ok(mut canvas) => match canvas.draw(|ctx| ctx.clear(background)) {
+                Ok(()) => return Ok(canvas),
+                Err(e) => eprintln!("ligase: gpu: {e}; drawing on the cpu"),
+            },
+            Err(e) => eprintln!("ligase: gpu: {e}; drawing on the cpu"),
+        }
+    }
+    attach(window, RendererBackend::Cpu)
+}
+
 fn run() -> AureaResult<()> {
     // the arguments are read here; later opens come as OpenRequested
     let _ = aurea::app::take_opened();
@@ -135,7 +183,8 @@ fn run() -> AureaResult<()> {
     {
         eprintln!("ligase: icon: {e}");
     }
-    let canvas = Canvas::new(WIDTH, HEIGHT, RendererBackend::Cpu)?;
+    let background = app.borrow().background();
+    let canvas = open_canvas(&mut window, renderer(), background)?;
     let id = canvas.id();
     app.borrow_mut().set_canvas(id);
     let mut ticks = menus(&mut window, &app, id)?;
@@ -173,9 +222,6 @@ fn run() -> AureaResult<()> {
         result
     })?;
 
-    // the canvas is the whole window: a stack around it keeps its first
-    // height and insets on macOS
-    window.set_content(canvas)?;
     // closing waits for the layout to be written
     window.set_close_guard(true);
     let window = Rc::new(window);
