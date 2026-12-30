@@ -887,7 +887,8 @@ impl App {
             close_pane_after_save: None,
             shell_focus: false,
             canvas: None,
-            session: workbench::session_path(root),
+            // tests never read or write the user's own session and recents
+            session: workbench::session_path(root).filter(|_| !cfg!(test)),
             status: String::new(),
             branch: None,
             changes: None,
@@ -934,7 +935,7 @@ impl App {
             None => app.restored = true,
         }
         // this folder goes first in the recent list; a blank window only reads it
-        if let Some(path) = workbench::recent_path() {
+        if let Some(path) = workbench::recent_path().filter(|_| !cfg!(test)) {
             let root = root.to_path_buf();
             app.jobs.run(move || {
                 let text = std::fs::read_to_string(&path).unwrap_or_default();
