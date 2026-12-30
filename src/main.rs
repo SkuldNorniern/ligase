@@ -152,12 +152,19 @@ fn open_canvas(
     attach(window, RendererBackend::Cpu)
 }
 
+/// a plain start, with no folder or file named, opens no folder, like a new
+/// window: its explorer hidden, home stands in. the current directory is no
+/// guide there; from a shortcut or the start menu it is `System32`.
+/// `ligase .` still opens the current one.
+fn opens_blank(first: Option<&std::ffi::OsStr>) -> bool {
+    first.is_none_or(|arg| arg.is_empty() || arg == std::ffi::OsStr::new(app::NEW_WINDOW))
+}
+
 fn run() -> AureaResult<()> {
     // the arguments are read here; later opens come as OpenRequested
     let _ = aurea::app::take_opened();
     let first = std::env::args_os().nth(1);
-    // a new window has no folder; its explorer is hidden, home stands in
-    let blank = first.as_deref() == Some(std::ffi::OsStr::new(app::NEW_WINDOW));
+    let blank = opens_blank(first.as_deref());
     let home = || std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
     let arg = if blank { home() } else { first }
         .map(PathBuf::from)
@@ -504,6 +511,19 @@ fn menus(window: &mut Window, app: &Rc<RefCell<App>>, id: CanvasId) -> AureaResu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plain_start_opens_no_folder_but_a_named_one_does() {
+        use std::ffi::OsStr;
+        assert!(opens_blank(None), "no argument");
+        assert!(opens_blank(Some(OsStr::new(""))));
+        assert!(opens_blank(Some(OsStr::new(app::NEW_WINDOW))));
+        assert!(
+            !opens_blank(Some(OsStr::new("."))),
+            "asked for the current folder"
+        );
+        assert!(!opens_blank(Some(OsStr::new("C:/work/a.rs:12"))));
+    }
 
     #[test]
     fn a_line_after_a_file_is_split_off() {
