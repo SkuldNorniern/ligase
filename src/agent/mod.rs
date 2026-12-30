@@ -126,21 +126,91 @@ fn runnable(found: PathBuf, args: Vec<String>) -> (PathBuf, Vec<String>) {
 /// most PATH entries looked through.
 const MAX_PATH_DIRS: usize = 256;
 
-/// `program` in the PATH folders, with the endings windows runs.
+/// `program` in the PATH folders, with the endings windows runs. an app
+/// started from the finder or a launcher has a bare PATH, so past it the
+/// login shell's PATH is looked through too. reads the disk and may run the
+/// shell: worker only.
 pub fn find_on_path(program: &str) -> Option<PathBuf> {
     if program.contains(['/', '\\']) {
         let path = PathBuf::from(program);
         return path.is_file().then_some(path);
     }
-    let path = std::env::var_os("PATH")?;
     let endings: &[&str] = if cfg!(windows) {
         &["exe", "cmd", "bat"]
     } else {
         &[""]
     };
-    std::env::split_paths(&path)
-        .take(MAX_PATH_DIRS)
-        .find_map(|dir| find_in(&dir, program, endings))
+    let look = |path: &std::ffi::OsStr| {
+        std::env::split_paths(path)
+            .take(MAX_PATH_DIRS)
+            .find_map(|dir| find_in(&dir, program, endings))
+    };
+    std::env::var_os("PATH")
+        .and_then(|own| look(&own))
+        .or_else(|| login_path().and_then(|login| look(&login)))
+}
+
+/// most time the login shell gets to say its PATH.
+const LOGIN_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// the PATH a login shell sets up: where homebrew, cargo, npm and the rest
+/// put their programs. none on windows, where apps get the user's PATH.
+/// runs the shell: worker only.
+pub fn login_path() -> Option<std::ffi::OsString> {
+    if cfg!(windows) {
+        return None;
+    }
+    let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
+    let mut child = std::process::Command::new(shell)
+        .args(["-l", "-c", "printf '%s' \"$PATH\""])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    // a profile that hangs must not hold the agent back
+    let started = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() < LOGIN_WAIT => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let mut out = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take()?, &mut out).ok()?;
+    let path = out.lines().last()?.trim();
+    (!path.is_empty() && path.len() <= 64 * 1024).then(|| path.into())
+}
+
+/// the PATH an agent runs with: the app's own, then the login shell's
+/// folders it lacks, so the agent finds its tools as in a terminal. none
+/// when nothing is added. worker only.
+pub fn agent_path() -> Option<std::ffi::OsString> {
+    let login = login_path()?;
+    merge_paths(&std::env::var_os("PATH").unwrap_or_default(), &login)
+}
+
+/// `own` then the folders of `login` it lacks, in their order; none when
+/// `login` adds nothing.
+fn merge_paths(own: &std::ffi::OsStr, login: &std::ffi::OsStr) -> Option<std::ffi::OsString> {
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(own).collect();
+    let before = dirs.len();
+    for dir in std::env::split_paths(login).take(MAX_PATH_DIRS) {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    if dirs.len() == before {
+        return None;
+    }
+    std::env::join_paths(dirs).ok()
 }
 
 fn find_in(dir: &Path, program: &str, endings: &[&str]) -> Option<PathBuf> {
@@ -1314,6 +1384,29 @@ pub fn lines_of(text: &str, line: Option<usize>, limit: Option<usize>) -> String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_login_path_only_adds_what_is_missing() {
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let own = format!("/usr/bin{sep}/bin");
+        let login = format!("/opt/homebrew/bin{sep}/usr/bin{sep}/home/a/.cargo/bin");
+        let merged = merge_paths(own.as_ref(), login.as_ref()).expect("added");
+        let dirs: Vec<PathBuf> = std::env::split_paths(&merged).collect();
+        let want: Vec<PathBuf> = [
+            "/usr/bin",
+            "/bin",
+            "/opt/homebrew/bin",
+            "/home/a/.cargo/bin",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        assert_eq!(dirs, want, "the app's own folders first, no repeats");
+        assert!(
+            merge_paths(own.as_ref(), "/bin".as_ref()).is_none(),
+            "nothing new"
+        );
+    }
 
     #[test]
     fn a_failed_start_forgets_the_waiting_message() {

@@ -450,6 +450,9 @@ fn start(program: &(PathBuf, Vec<String>), cwd: &Path, link: &Arc<Link>) -> Resu
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(path) = super::agent_path() {
+        cmd.env("PATH", path);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
