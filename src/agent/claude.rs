@@ -405,7 +405,7 @@ fn start(program: &(PathBuf, Vec<String>), cwd: &Path, link: &Arc<Link>) -> Resu
 }
 
 /// the acp prompt as claude message content: text, and files named by path.
-fn prompt_content(prompt: &Value, cwd: &Path) -> Value {
+pub(super) fn prompt_content(prompt: &Value, cwd: &Path) -> Value {
     let parts: Vec<Value> = prompt
         .as_array()
         .into_iter()
@@ -658,7 +658,7 @@ fn result_text(content: &Value) -> String {
 }
 
 /// `text` cut on a char edge to `max` bytes.
-fn cut(text: &str, max: usize) -> String {
+pub(super) fn cut(text: &str, max: usize) -> String {
     if text.len() <= max {
         return text.to_owned();
     }

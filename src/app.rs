@@ -1438,6 +1438,13 @@ impl App {
                         agent::claude::serve(program, root, lines, out, Box::new(wake));
                     })
                 })
+            } else if agent == agent::Agent::Codex && custom.trim().is_empty() {
+                // codex's own app server, bridged here: no codex-acp
+                agent.command("").and_then(|program| {
+                    agent::acp::Pipe::in_process(move |lines, out| {
+                        agent::codex::serve(program, root, lines, out, Box::new(wake));
+                    })
+                })
             } else {
                 agent.command(&custom).and_then(|(program, args)| {
                     agent::acp::Pipe::spawn(&program, &args, &root, wake)

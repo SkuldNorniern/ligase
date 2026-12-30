@@ -7,6 +7,7 @@
 
 pub mod acp;
 pub mod claude;
+pub mod codex;
 pub mod native;
 pub mod view;
 
@@ -57,8 +58,9 @@ impl Agent {
     }
 
     /// the program each agent runs, all native: no node anywhere. claude
-    /// code is its own `claude`, bridged in process from stream-json;
-    /// codex speaks acp through the rust `codex-acp`; opencode has `acp`.
+    /// code is its own `claude`, bridged in process from stream-json; codex
+    /// is its own `codex app-server`, bridged the same way; opencode has
+    /// `acp`.
     fn launch(
         self,
     ) -> (
@@ -70,9 +72,9 @@ impl Agent {
         match self {
             Self::Claude => ("claude", &[], &["https://claude.com/download"]),
             Self::Codex => (
-                "codex-acp",
-                &[],
-                &["https://github.com/zed-industries/codex-acp/releases"],
+                "codex",
+                &["app-server"],
+                &["https://developers.openai.com/codex/cli"],
             ),
             Self::OpenCode => ("opencode", &["acp"], &["https://opencode.ai"]),
             // runs inside ligase; never started as a program
