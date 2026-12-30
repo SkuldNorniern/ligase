@@ -41,3 +41,7 @@ component folders "Open folders with Ligase"
     set Icon {app}\ligase.exe
   registry Software\Classes\Directory\Background\shell\Ligase\command
     set @ "\"{app}\\ligase.exe\" \"%V\""
+  # windows 11's own menu, not only "show more options"
+  explorer menu "Open with Ligase"
+    run {app}\ligase.exe "%1"
+    on folders background
